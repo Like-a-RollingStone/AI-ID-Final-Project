@@ -1,0 +1,8 @@
+{
+  "src": [
+    "pages/DashboardPage",
+    "pages/TaskListPage",
+    "pages/AddTaskPage",
+    "pages/TaskDetailPage"
+  ]
+}
