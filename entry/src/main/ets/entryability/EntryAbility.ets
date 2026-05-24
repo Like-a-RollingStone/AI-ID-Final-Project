@@ -1,10 +1,29 @@
 import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { window } from '@kit.ArkUI';
+import { font, window } from '@kit.ArkUI';
 
 const DOMAIN = 0x0000;
 
 export default class EntryAbility extends UIAbility {
+  private registerAppFonts(): void {
+    font.registerFont({
+      familyName: 'StudyFlowNewsreaderDisplay',
+      familySrc: $rawfile('fonts/newsreader_72pt_medium.ttf')
+    });
+    font.registerFont({
+      familyName: 'StudyFlowNewsreaderDisplayStrong',
+      familySrc: $rawfile('fonts/newsreader_72pt_semibold.ttf')
+    });
+    font.registerFont({
+      familyName: 'StudyFlowNewsreaderItalic',
+      familySrc: $rawfile('fonts/newsreader_italic.ttf')
+    });
+    font.registerFont({
+      familyName: 'StudyFlowInter',
+      familySrc: $rawfile('fonts/inter.ttf')
+    });
+  }
+
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     try {
       this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
@@ -27,6 +46,7 @@ export default class EntryAbility extends UIAbility {
         hilog.error(DOMAIN, 'testTag', 'Failed to load the content. Cause: %{public}s', JSON.stringify(err));
         return;
       }
+      this.registerAppFonts();
       hilog.info(DOMAIN, 'testTag', 'Succeeded in loading the content.');
     });
   }
