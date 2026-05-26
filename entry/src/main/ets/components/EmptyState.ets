@@ -2,7 +2,8 @@ import {
   SF_COLOR_SECONDARY_TEXT,
   SF_FONT_BODY,
   SF_FONT_FAMILY_BODY,
-  SF_FONT_META
+  SF_FONT_META,
+  SF_FONT_META_SMALL
 } from '../theme/DesignTokens';
 
 @Component
@@ -20,7 +21,7 @@ export struct EmptyState {
   }
 
   private getMessageFontSize(): number {
-    return this.compact ? 13 : SF_FONT_META;
+    return this.compact ? SF_FONT_META_SMALL : SF_FONT_META;
   }
 
   private getVerticalPadding(): number {
@@ -31,7 +32,7 @@ export struct EmptyState {
     Column({ space: this.compact ? 6 : 8 }) {
       Text(this.title)
         .fontSize(this.getTitleFontSize())
-        .fontWeight(FontWeight.Medium)
+        .fontWeight(FontWeight.Regular)
         .fontFamily(SF_FONT_FAMILY_BODY)
         .fontColor(SF_COLOR_SECONDARY_TEXT)
         .textAlign(TextAlign.Center)

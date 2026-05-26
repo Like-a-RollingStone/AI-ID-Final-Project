@@ -1,7 +1,9 @@
 import {
   SF_COLOR_BORDER,
+  SF_COLOR_CARD_PRESSED,
   SF_COLOR_CARD,
   SF_COLOR_MUTED_SURFACE,
+  SF_COLOR_PRESSED_SURFACE,
   SF_RADIUS_PILL
 } from '../theme/DesignTokens';
 import { AppIcon } from './AppIcon';
@@ -14,9 +16,13 @@ export struct IconButton {
   @Prop tone: string = 'primary';
   @Prop variant: string = 'ghost';
   @Prop selected: boolean = false;
+  @State isPressed: boolean = false;
   onTap: () => void = () => {};
 
   private getBackgroundColor(): string {
+    if (this.isPressed) {
+      return this.variant === 'surface' ? SF_COLOR_PRESSED_SURFACE : SF_COLOR_CARD_PRESSED;
+    }
     if (this.variant === 'surface') {
       return SF_COLOR_MUTED_SURFACE;
     }
@@ -61,6 +67,17 @@ export struct IconButton {
     })
     .onClick(() => {
       this.onTap();
+    })
+    .onTouch((event: TouchEvent) => {
+      if (event.type === TouchType.Down) {
+        this.isPressed = true;
+      } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+        this.isPressed = false;
+      }
+    })
+    .animation({
+      duration: 120,
+      curve: Curve.EaseInOut
     })
   }
 }

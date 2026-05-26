@@ -33,6 +33,7 @@ export struct CustomPickerField {
       Text(this.text)
         .layoutWeight(1)
         .fontSize(SF_FONT_BODY)
+        .fontWeight(FontWeight.Regular)
         .fontFamily(SF_FONT_FAMILY_BODY)
         .fontColor(this.textColor)
         .maxLines(1)

@@ -9,6 +9,8 @@ import { BackIconButton } from '../components/BackIconButton';
 import { IconButton } from '../components/IconButton';
 import { StudyTask } from '../models/StudyTask';
 import { taskStore } from '../stores/TaskStore';
+import { applyWarmSystemBars } from '../utils/SystemBarColors';
+import { parseDeadlineString } from '../utils/DeadlineRules';
 import {
   SF_COLOR_BACKGROUND,
   SF_COLOR_BORDER,
@@ -20,10 +22,10 @@ import {
   SF_COLOR_PRIMARY_FOREGROUND,
   SF_COLOR_PRIMARY_TEXT,
   SF_COLOR_SECONDARY_TEXT,
+  SF_FONT_UI_CONTROL,
   SF_FONT_META,
   SF_FONT_FAMILY_DISPLAY_ITALIC,
   SF_FONT_PAGE_TITLE,
-  SF_FONT_SECTION_TITLE,
   SF_RADIUS_BASE,
   SF_SPACE_PAGE
 } from '../theme/DesignTokens';
@@ -33,24 +35,27 @@ const BOTTOM_CATEGORY_FILTERS: string[] = ['Personal', 'Exercise'];
 const STATUS_FILTER_VALUES: string[] = ['all', 'active', 'completed', 'highPriority'];
 const STATUS_FILTER_PANEL_WIDTH: number = 188;
 const STATUS_FILTER_PANEL_TOP_OFFSET: number = 112;
+const TASK_LIST_SETTLE_FADE_DURATION_MS: number = 360;
 
 @Entry
 @Component
 struct TaskListPage {
   @State allTasks: StudyTask[] = [];
-  @State filteredTasks: StudyTask[] = [];
-  @State activeTasks: StudyTask[] = [];
-  @State completedTasks: StudyTask[] = [];
+  @State visibleTasks: StudyTask[] = [];
+  @State visibleTasksSignature: string = 'All||all';
   @State searchText: string = '';
   @State selectedCategory: string = 'All';
   @State statusFilter: string = 'all';
   @State showStatusFilterMenu: boolean = false;
+  @State listSettling: boolean = false;
 
   aboutToAppear(): void {
+    applyWarmSystemBars(this.getAbilityContext());
     void this.loadAndRefreshTasks();
   }
 
   onPageShow(): void {
+    applyWarmSystemBars(this.getAbilityContext());
     void this.loadAndRefreshTasks();
   }
 
@@ -66,27 +71,7 @@ struct TaskListPage {
   private refreshTasks(): void {
     const nextTasks = taskStore.getTasks().map((task: StudyTask) => this.createTaskSnapshot(task));
     this.allTasks = nextTasks;
-    this.refreshFilteredTasks();
-  }
-
-  private refreshFilteredTasks(): void {
-    const nextBaseFilteredTasks = this.filterTasks(this.allTasks);
-    const nextDisplayTasks = this.applyStatusFilter(nextBaseFilteredTasks);
-    this.filteredTasks = nextDisplayTasks;
-
-    if (this.statusFilter === 'all') {
-      this.activeTasks = nextDisplayTasks.filter((task: StudyTask) => task.status !== 'Completed');
-      this.completedTasks = nextDisplayTasks.filter((task: StudyTask) => task.status === 'Completed');
-      return;
-    }
-
-    this.activeTasks = [];
-    this.completedTasks = [];
-  }
-
-  private async deleteTask(id: number): Promise<void> {
-    await taskStore.deleteTask(id, this.getAbilityContext());
-    this.refreshTasks();
+    this.replaceVisibleTasks(nextTasks, this.selectedCategory, this.searchText, this.statusFilter);
   }
 
   private async toggleTaskStatus(id: number): Promise<void> {
@@ -94,7 +79,26 @@ struct TaskListPage {
     if (task === undefined) {
       return;
     }
-    this.refreshTasks();
+    this.refreshTasksWithSettleFade();
+  }
+
+  private async deleteTask(id: number): Promise<void> {
+    const deleted = await taskStore.deleteTask(id, this.getAbilityContext());
+    if (!deleted) {
+      return;
+    }
+    this.refreshTasksWithSettleFade();
+  }
+
+  private refreshTasksWithSettleFade(): void {
+    this.listSettling = true;
+    animateTo({
+      duration: TASK_LIST_SETTLE_FADE_DURATION_MS,
+      curve: Curve.EaseInOut
+    }, () => {
+      this.refreshTasks();
+      this.listSettling = false;
+    });
   }
 
   private createTaskSnapshot(task: StudyTask): StudyTask {
@@ -113,8 +117,11 @@ struct TaskListPage {
   }
 
   private selectCategory(category: string): void {
+    if (this.selectedCategory === category) {
+      return;
+    }
     this.selectedCategory = category;
-    this.refreshFilteredTasks();
+    this.replaceVisibleTasks(this.allTasks, category, this.searchText, this.statusFilter);
   }
 
   private toggleStatusFilterMenu(): void {
@@ -124,22 +131,49 @@ struct TaskListPage {
   private selectStatusFilter(filter: string): void {
     this.statusFilter = filter;
     this.showStatusFilterMenu = false;
-    this.refreshFilteredTasks();
+    this.replaceVisibleTasks(this.allTasks, this.selectedCategory, this.searchText, filter);
   }
 
   private handleSearchChange(value: string): void {
     this.searchText = value;
-    this.refreshFilteredTasks();
+    this.replaceVisibleTasks(this.allTasks, this.selectedCategory, value, this.statusFilter);
   }
 
-  private filterTasks(tasks: StudyTask[]): StudyTask[] {
+  private getDisplayTasks(): StudyTask[] {
+    return this.visibleTasks;
+  }
+
+  private replaceVisibleTasks(
+    tasks: StudyTask[],
+    selectedCategory: string,
+    searchText: string,
+    statusFilter: string
+  ): void {
+    const nextSignature = this.buildFilterSignature(selectedCategory, searchText, statusFilter);
+    const nextTasks = this.computeFilteredTasks(tasks, selectedCategory, searchText, statusFilter);
+    this.visibleTasks = nextTasks;
+    this.visibleTasksSignature = nextSignature;
+  }
+
+  private computeFilteredTasks(
+    tasks: StudyTask[],
+    selectedCategory: string,
+    searchText: string,
+    statusFilter: string
+  ): StudyTask[] {
+    const nextBaseFilteredTasks = this.filterTasks(tasks, selectedCategory, searchText);
+    return this.sortVisibleTasks(this.applyStatusFilter(nextBaseFilteredTasks, statusFilter), statusFilter);
+  }
+
+  private filterTasks(tasks: StudyTask[], selectedCategory: string, searchText: string): StudyTask[] {
     return tasks.filter((task: StudyTask) => {
-      return this.matchesSelectedCategory(task.category) && this.matchesSearch(task);
+      return this.matchesSelectedCategory(task.category, selectedCategory) &&
+        this.matchesSearch(task, searchText);
     });
   }
 
-  private matchesSelectedCategory(category: string): boolean {
-    const selected = this.normalizeText(this.selectedCategory);
+  private matchesSelectedCategory(category: string, selectedCategory: string): boolean {
+    const selected = this.normalizeText(selectedCategory);
     if (selected === 'all') {
       return true;
     }
@@ -154,8 +188,8 @@ struct TaskListPage {
     return value === selected;
   }
 
-  private matchesSearch(task: StudyTask): boolean {
-    const keyword = this.normalizeText(this.searchText);
+  private matchesSearch(task: StudyTask, searchText: string): boolean {
+    const keyword = this.normalizeText(searchText);
     if (keyword.length === 0) {
       return true;
     }
@@ -169,17 +203,55 @@ struct TaskListPage {
     return value.trim().toLowerCase();
   }
 
-  private applyStatusFilter(tasks: StudyTask[]): StudyTask[] {
-    if (this.statusFilter === 'active') {
+  private applyStatusFilter(tasks: StudyTask[], statusFilter: string): StudyTask[] {
+    if (statusFilter === 'active') {
       return tasks.filter((task: StudyTask) => task.status !== 'Completed');
     }
-    if (this.statusFilter === 'completed') {
+    if (statusFilter === 'completed') {
       return tasks.filter((task: StudyTask) => task.status === 'Completed');
     }
-    if (this.statusFilter === 'highPriority') {
+    if (statusFilter === 'highPriority') {
       return tasks.filter((task: StudyTask) => task.priority === 'High');
     }
     return tasks;
+  }
+
+  private sortTasksByDeadline(tasks: StudyTask[]): StudyTask[] {
+    return tasks.slice().sort((left: StudyTask, right: StudyTask) => this.compareTasksByDeadline(left, right));
+  }
+
+  private sortVisibleTasks(tasks: StudyTask[], statusFilter: string): StudyTask[] {
+    return tasks.slice().sort((left: StudyTask, right: StudyTask) => {
+      if (statusFilter !== 'all') {
+        return this.compareTasksByDeadline(left, right);
+      }
+      const leftCompleted = left.status === 'Completed';
+      const rightCompleted = right.status === 'Completed';
+      if (leftCompleted !== rightCompleted) {
+        return leftCompleted ? 1 : -1;
+      }
+      return this.compareTasksByDeadline(left, right);
+    });
+  }
+
+  private compareTasksByDeadline(left: StudyTask, right: StudyTask): number {
+    const leftDate = parseDeadlineString(left.deadline);
+    const rightDate = parseDeadlineString(right.deadline);
+    if (leftDate === undefined && rightDate === undefined) {
+      return left.id - right.id;
+    }
+    if (leftDate === undefined) {
+      return 1;
+    }
+    if (rightDate === undefined) {
+      return -1;
+    }
+
+    const timeCompare = leftDate.getTime() - rightDate.getTime();
+    if (timeCompare !== 0) {
+      return timeCompare;
+    }
+    return left.id - right.id;
   }
 
   private getStatusFilterOptionLabel(filter: string): string {
@@ -222,32 +294,27 @@ struct TaskListPage {
   }
 
   private shouldShowSearchEmptyState(): boolean {
+    const displayTasks = this.getDisplayTasks();
     return this.allTasks.length > 0 &&
       this.normalizeText(this.searchText).length > 0 &&
-      this.filteredTasks.length === 0;
+      displayTasks.length === 0;
   }
 
   private shouldShowCategoryEmptyState(): boolean {
+    const displayTasks = this.getDisplayTasks();
     return this.allTasks.length > 0 &&
       this.normalizeText(this.searchText).length === 0 &&
       this.statusFilter === 'all' &&
       this.selectedCategory !== 'All' &&
-      this.filteredTasks.length === 0;
+      displayTasks.length === 0;
   }
 
   private shouldShowStatusFilterEmptyState(): boolean {
+    const displayTasks = this.getDisplayTasks();
     return this.allTasks.length > 0 &&
       this.normalizeText(this.searchText).length === 0 &&
       this.statusFilter !== 'all' &&
-      this.filteredTasks.length === 0;
-  }
-
-  private shouldShowActiveEmptyState(): boolean {
-    return this.filteredTasks.length > 0 && this.activeTasks.length === 0;
-  }
-
-  private shouldShowCompletedEmptyState(): boolean {
-    return this.filteredTasks.length > 0 && this.completedTasks.length === 0;
+      displayTasks.length === 0;
   }
 
   private getStatusFilterEmptyTitle(): string {
@@ -288,7 +355,7 @@ struct TaskListPage {
     Button(this.getStatusFilterOptionLabel(filter))
       .width('100%')
       .height(40)
-      .fontSize(SF_FONT_META)
+      .fontSize(SF_FONT_UI_CONTROL)
       .fontWeight(FontWeight.Medium)
       .fontFamily(SF_FONT_FAMILY_BODY)
       .fontColor(this.isStatusFilterSelected(filter) ? SF_COLOR_PRIMARY_FOREGROUND : SF_COLOR_PRIMARY_TEXT)
@@ -345,33 +412,49 @@ struct TaskListPage {
     .height('100%')
   }
 
-  @Builder
-  private buildFlatTaskList(tasks: StudyTask[]) {
-    Column({ space: 12 }) {
-      ForEach(tasks, (task: StudyTask) => {
-        this.buildTaskItem(task)
-      }, (task: StudyTask) => task.id.toString())
-    }
-    .width('100%')
+  private getTaskRenderKey(task: StudyTask): string {
+    return this.visibleTasksSignature + '|' +
+      task.id.toString() + '|' +
+      task.title + '|' +
+      task.category + '|' +
+      task.deadline + '|' +
+      task.estimatedHours.toString() + '|' +
+      task.importance.toString() + '|' +
+      task.priority + '|' +
+      task.status + '|' +
+      task.notes;
+  }
+
+  private getFilterSignature(): string {
+    return this.buildFilterSignature(this.selectedCategory, this.searchText, this.statusFilter);
+  }
+
+  private buildFilterSignature(selectedCategory: string, searchText: string, statusFilter: string): string {
+    return selectedCategory + '|' + searchText + '|' + statusFilter;
   }
 
   private openTaskDetail(taskId: number): void {
     router.pushUrl({
       url: 'pages/TaskDetailPage',
       params: {
-        taskId: taskId
+        taskId: taskId,
+        source: 'taskList'
       }
     });
   }
 
   private navigateToDashboard(): void {
-    router.replaceUrl({ url: 'pages/DashboardPage' });
+    router.back();
   }
 
   @Builder
   private buildTaskItem(task: StudyTask) {
     TaskCard({
-      task: task,
+      title: task.title,
+      category: task.category,
+      deadline: task.deadline,
+      priority: task.priority,
+      notes: task.notes,
       completed: task.status === 'Completed',
       onOpen: () => {
         this.openTaskDetail(task.id);
@@ -435,6 +518,8 @@ struct TaskListPage {
             ForEach(TOP_CATEGORY_FILTERS, (category: string) => {
               CategoryChip({
                 label: category,
+                compact: true,
+                tone: 'filter',
                 isSelected: this.selectedCategory === category,
                 onSelect: () => {
                   this.selectCategory(category);
@@ -448,6 +533,8 @@ struct TaskListPage {
             ForEach(BOTTOM_CATEGORY_FILTERS, (category: string) => {
               CategoryChip({
                 label: category,
+                compact: true,
+                tone: 'filter',
                 isSelected: this.selectedCategory === category,
                 onSelect: () => {
                   this.selectCategory(category);
@@ -483,52 +570,14 @@ struct TaskListPage {
                 message: this.getStatusFilterEmptyMessage()
               })
             } else {
-              if (this.statusFilter === 'all') {
-                Column({ space: 18 }) {
-                  Column({ space: 10 }) {
-                    Text('Active')
-                      .fontSize(SF_FONT_SECTION_TITLE)
-                      .fontWeight(FontWeight.Medium)
-                      .fontFamily(SF_FONT_FAMILY_BODY)
-                      .fontColor(SF_COLOR_SECONDARY_TEXT)
-
-                    if (this.activeTasks.length > 0) {
-                      this.buildFlatTaskList(this.activeTasks)
-                    } else if (this.shouldShowActiveEmptyState()) {
-                      EmptyState({
-                        title: 'No active tasks',
-                        message: 'All matching tasks are completed right now.',
-                        compact: true
-                      })
-                    }
-                  }
-                  .width('100%')
-                  .alignItems(HorizontalAlign.Start)
-
-                  Column({ space: 10 }) {
-                    Text('Completed')
-                      .fontSize(SF_FONT_SECTION_TITLE)
-                      .fontWeight(FontWeight.Medium)
-                      .fontFamily(SF_FONT_FAMILY_BODY)
-                      .fontColor(SF_COLOR_SECONDARY_TEXT)
-
-                    if (this.completedTasks.length > 0) {
-                      this.buildFlatTaskList(this.completedTasks)
-                    } else if (this.shouldShowCompletedEmptyState()) {
-                      EmptyState({
-                        title: 'No completed tasks yet',
-                        message: 'Completed tasks will appear here after you finish them.',
-                        compact: true
-                      })
-                    }
-                  }
-                  .width('100%')
-                  .alignItems(HorizontalAlign.Start)
-                }
-                .width('100%')
-              } else {
-                this.buildFlatTaskList(this.filteredTasks)
+              Column({ space: 12 }) {
+                ForEach(this.visibleTasks, (task: StudyTask) => {
+                  this.buildTaskItem(task)
+                }, (task: StudyTask) => this.getTaskRenderKey(task))
               }
+              .width('100%')
+              .opacity(this.listSettling ? 0.9 : 1)
+              .key('task-list-' + this.visibleTasksSignature)
             }
 
             Blank()
@@ -546,6 +595,7 @@ struct TaskListPage {
 
         PrimaryButton({
           label: 'Add New Task',
+          leadingIcon: 'plus',
           onAction: () => {
             router.pushUrl({
               url: 'pages/AddTaskPage',

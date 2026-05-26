@@ -12,6 +12,10 @@ export struct AppIcon {
     return this.tone === 'accent';
   }
 
+  private isInverseTone(): boolean {
+    return this.tone === 'inverse';
+  }
+
   build() {
     if (this.name === 'arrow-left') {
       if (this.isAccentTone()) {
@@ -69,6 +73,20 @@ export struct AppIcon {
           .width(this.iconSize)
           .height(this.iconSize)
       }
+    } else if (this.name === 'circle-check') {
+      if (this.isAccentTone()) {
+        Image($r('app.media.icon_circle_check_accent'))
+          .width(this.iconSize)
+          .height(this.iconSize)
+      } else if (this.isSecondaryTone()) {
+        Image($r('app.media.icon_circle_check_secondary'))
+          .width(this.iconSize)
+          .height(this.iconSize)
+      } else {
+        Image($r('app.media.icon_circle_check_primary'))
+          .width(this.iconSize)
+          .height(this.iconSize)
+      }
     } else if (this.name === 'filter') {
       if (this.isAccentTone()) {
         Image($r('app.media.icon_filter_accent'))
@@ -112,7 +130,11 @@ export struct AppIcon {
           .height(this.iconSize)
       }
     } else if (this.name === 'plus') {
-      if (this.isAccentTone()) {
+      if (this.isInverseTone()) {
+        Image($r('app.media.icon_plus_inverse'))
+          .width(this.iconSize)
+          .height(this.iconSize)
+      } else if (this.isAccentTone()) {
         Image($r('app.media.icon_plus_accent'))
           .width(this.iconSize)
           .height(this.iconSize)

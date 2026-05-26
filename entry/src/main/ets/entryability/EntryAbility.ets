@@ -3,6 +3,8 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { font, window } from '@kit.ArkUI';
 
 const DOMAIN = 0x0000;
+const STUDY_FLOW_BACKGROUND: string = '#F5F4F0';
+const STUDY_FLOW_SYSTEM_TEXT: string = '#33312E';
 
 export default class EntryAbility extends UIAbility {
   private registerAppFonts(): void {
@@ -24,6 +26,21 @@ export default class EntryAbility extends UIAbility {
     });
   }
 
+  private applyWindowColors(windowStage: window.WindowStage): void {
+    try {
+      const windowClass = windowStage.getMainWindowSync();
+      windowClass.setWindowBackgroundColor(STUDY_FLOW_BACKGROUND);
+      windowClass.setWindowSystemBarProperties({
+        statusBarColor: STUDY_FLOW_BACKGROUND,
+        navigationBarColor: STUDY_FLOW_BACKGROUND,
+        statusBarContentColor: STUDY_FLOW_SYSTEM_TEXT,
+        navigationBarContentColor: STUDY_FLOW_SYSTEM_TEXT
+      });
+    } catch (err) {
+      hilog.error(DOMAIN, 'testTag', 'Failed to apply window colors. Cause: %{public}s', JSON.stringify(err));
+    }
+  }
+
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     try {
       this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
@@ -40,6 +57,7 @@ export default class EntryAbility extends UIAbility {
   onWindowStageCreate(windowStage: window.WindowStage): void {
     // Main window is created, set main page for this ability
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onWindowStageCreate');
+    this.applyWindowColors(windowStage);
 
     windowStage.loadContent('pages/DashboardPage', (err) => {
       if (err.code) {
@@ -47,6 +65,7 @@ export default class EntryAbility extends UIAbility {
         return;
       }
       this.registerAppFonts();
+      this.applyWindowColors(windowStage);
       hilog.info(DOMAIN, 'testTag', 'Succeeded in loading the content.');
     });
   }

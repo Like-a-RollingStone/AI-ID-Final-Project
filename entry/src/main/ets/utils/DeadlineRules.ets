@@ -1,6 +1,26 @@
 export const DEFAULT_DEADLINE_TIME: string = '23:59';
 
 const MINUTES_PER_DAY: number = 24 * 60;
+const MS_PER_MINUTE: number = 60 * 1000;
+const MINUTES_PER_HOUR: number = 60;
+const TASK_CARD_RELATIVE_DAY_LIMIT: number = 10;
+const TASK_CARD_CRITICAL_LIMIT_MINUTES: number = MINUTES_PER_DAY;
+const TASK_CARD_SOON_LIMIT_MINUTES: number = 3 * MINUTES_PER_DAY;
+const TASK_CARD_UPCOMING_LIMIT_MINUTES: number = 10 * MINUTES_PER_DAY;
+const SHORT_MONTH_NAMES: string[] = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec'
+];
 
 function getPriorityLabel(level: number): string {
   if (level >= 2) {
@@ -120,4 +140,60 @@ export function clampMinutesToDay(minutes: number): number {
     return MINUTES_PER_DAY - 1;
   }
   return minutes;
+}
+
+export function formatTaskCardDeadlineText(deadline: string, nowMs: number = Date.now()): string {
+  const targetDate = parseDeadlineString(deadline);
+  if (targetDate === undefined) {
+    return 'No deadline';
+  }
+
+  const remainingMinutes = Math.floor((targetDate.getTime() - nowMs) / MS_PER_MINUTE);
+  if (remainingMinutes < 0) {
+    return 'Overdue';
+  }
+
+  if (remainingMinutes < MINUTES_PER_HOUR) {
+    return 'Due in ' + Math.max(1, remainingMinutes).toString() + 'm';
+  }
+
+  if (remainingMinutes < MINUTES_PER_DAY) {
+    return 'Due in ' + Math.floor(remainingMinutes / MINUTES_PER_HOUR).toString() + 'h';
+  }
+
+  if (remainingMinutes <= TASK_CARD_RELATIVE_DAY_LIMIT * MINUTES_PER_DAY) {
+    return 'Due in ' + Math.floor(remainingMinutes / MINUTES_PER_DAY).toString() + 'd';
+  }
+
+  return SHORT_MONTH_NAMES[targetDate.getMonth()] + ' ' + padTwoDigits(targetDate.getDate());
+}
+
+export function getTaskCardUrgencyTone(
+  deadline: string,
+  completed: boolean,
+  nowMs: number = Date.now()
+): string {
+  if (completed) {
+    return 'completed';
+  }
+
+  const targetDate = parseDeadlineString(deadline);
+  if (targetDate === undefined) {
+    return 'standard';
+  }
+
+  const remainingMinutes = Math.floor((targetDate.getTime() - nowMs) / MS_PER_MINUTE);
+  if (remainingMinutes < 0) {
+    return 'overdue';
+  }
+  if (remainingMinutes < TASK_CARD_CRITICAL_LIMIT_MINUTES) {
+    return 'critical';
+  }
+  if (remainingMinutes <= TASK_CARD_SOON_LIMIT_MINUTES) {
+    return 'soon';
+  }
+  if (remainingMinutes <= TASK_CARD_UPCOMING_LIMIT_MINUTES) {
+    return 'upcoming';
+  }
+  return 'standard';
 }

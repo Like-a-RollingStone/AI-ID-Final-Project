@@ -36,6 +36,7 @@ export struct CustomTextArea {
       .width('100%')
       .height(CUSTOM_TEXTAREA_HEIGHT)
       .fontSize(SF_FONT_BODY)
+      .fontWeight(FontWeight.Regular)
       .fontFamily(SF_FONT_FAMILY_BODY)
       .fontColor(this.getTextColor())
       .textAlign(TextAlign.Start)

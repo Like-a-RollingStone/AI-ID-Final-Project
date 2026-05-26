@@ -6,16 +6,18 @@ import {
   SF_COLOR_LOW_TEXT,
   SF_COLOR_MEDIUM_BG,
   SF_COLOR_MEDIUM_TEXT,
-  SF_FONT_TAG
+  SF_FONT_TAG_SYSTEM
 } from '../theme/DesignTokens';
 
 const PRIORITY_BADGE_RADIUS: number = 8;
 const PRIORITY_BADGE_HEIGHT: number = 26;
+const TASK_CARD_PRIORITY_BADGE_RADIUS: number = 4;
+const TASK_CARD_PRIORITY_BADGE_HEIGHT: number = 21;
 
 @Component
 export struct PriorityTag {
   @Prop priority: string = 'Medium';
-  @Prop displayStyle: string = 'detail';
+  @Prop context: string = 'default';
 
   private getPriorityKey(): string {
     const value = this.priority.toLowerCase();
@@ -33,6 +35,16 @@ export struct PriorityTag {
 
   private getBackgroundColor(): string {
     const key = this.getPriorityKey();
+    if (this.context === 'taskCard') {
+      if (key === 'High') {
+        return '#F8E7E3';
+      }
+      if (key === 'Medium') {
+        return '#F3EBE1';
+      }
+      return '#EBF0EC';
+    }
+
     if (key === 'High') {
       return SF_COLOR_HIGH_BG;
     }
@@ -44,6 +56,16 @@ export struct PriorityTag {
 
   private getTextColor(): string {
     const key = this.getPriorityKey();
+    if (this.context === 'taskCard') {
+      if (key === 'High') {
+        return '#A84A36';
+      }
+      if (key === 'Medium') {
+        return '#9C6C38';
+      }
+      return '#4C6B50';
+    }
+
     if (key === 'High') {
       return SF_COLOR_HIGH_TEXT;
     }
@@ -54,24 +76,37 @@ export struct PriorityTag {
   }
 
   private getDisplayText(): string {
-    if (this.displayStyle === 'card') {
-      return this.getPriorityKey().toUpperCase();
-    }
-    return this.priority;
+    return this.getPriorityKey().toUpperCase();
+  }
+
+  private getFontSize(): number {
+    return this.context === 'taskCard' ? SF_FONT_TAG_SYSTEM : SF_FONT_TAG_SYSTEM;
+  }
+
+  private getHeight(): number {
+    return this.context === 'taskCard' ? TASK_CARD_PRIORITY_BADGE_HEIGHT : PRIORITY_BADGE_HEIGHT;
+  }
+
+  private getRadius(): number {
+    return this.context === 'taskCard' ? TASK_CARD_PRIORITY_BADGE_RADIUS : PRIORITY_BADGE_RADIUS;
+  }
+
+  private getHorizontalPadding(): number {
+    return this.context === 'taskCard' ? 8 : 10;
   }
 
   build() {
     Text(this.getDisplayText())
-      .height(PRIORITY_BADGE_HEIGHT)
-      .fontSize(SF_FONT_TAG)
+      .height(this.getHeight())
+      .fontSize(this.getFontSize())
       .fontWeight(FontWeight.Medium)
       .fontFamily(SF_FONT_FAMILY_BODY)
       .fontColor(this.getTextColor())
       .padding({
-        left: 10,
-        right: 10
+        left: this.getHorizontalPadding(),
+        right: this.getHorizontalPadding()
       })
       .backgroundColor(this.getBackgroundColor())
-      .borderRadius(PRIORITY_BADGE_RADIUS)
+      .borderRadius(this.getRadius())
   }
 }

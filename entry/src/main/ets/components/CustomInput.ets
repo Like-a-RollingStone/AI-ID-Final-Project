@@ -51,6 +51,7 @@ export struct CustomInput {
         .layoutWeight(1)
         .height('100%')
         .fontSize(SF_FONT_BODY)
+        .fontWeight(FontWeight.Regular)
         .fontFamily(SF_FONT_FAMILY_BODY)
         .fontColor(this.getTextColor())
         .placeholderColor(CUSTOM_INPUT_PLACEHOLDER_COLOR)

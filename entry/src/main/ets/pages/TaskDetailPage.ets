@@ -8,6 +8,7 @@ import { AppIcon } from '../components/AppIcon';
 import { StudyTask } from '../models/StudyTask';
 import { taskStore } from '../stores/TaskStore';
 import { parseDeadlineString } from '../utils/DeadlineRules';
+import { applySecondaryPageSystemBars } from '../utils/SystemBarColors';
 import {
   SF_COLOR_BACKGROUND,
   SF_COLOR_BORDER,
@@ -27,19 +28,24 @@ import {
 
 interface TaskDetailParams {
   taskId?: number | string;
+  source?: string;
 }
 
 @Entry
 @Component
 struct TaskDetailPage {
   @State taskId: number = 0;
-  @State statusSnapshot: string = '';
+  @State sourcePage: string = '';
+  @State hasTaskSnapshot: boolean = false;
+  @State taskSnapshot: StudyTask = new StudyTask(0, '', '', '', 0, 0, 'Low', '', '', '');
 
   aboutToAppear(): void {
+    applySecondaryPageSystemBars(this.getAbilityContext());
     void this.loadSelectedTask();
   }
 
   onPageShow(): void {
+    applySecondaryPageSystemBars(this.getAbilityContext());
     void this.loadSelectedTask();
   }
 
@@ -49,12 +55,28 @@ struct TaskDetailPage {
 
   private async loadSelectedTask(): Promise<void> {
     const params = router.getParams() as TaskDetailParams;
-    const taskId = this.resolveTaskId(params?.taskId);
-    if (taskId !== undefined) {
-      await taskStore.loadTasks(this.getAbilityContext());
-      this.taskId = taskId;
-      this.refreshStatusSnapshot();
+    this.updateSourcePage(params?.source);
+    const taskIdFromParams = this.resolveTaskId(params?.taskId);
+    const taskId = taskIdFromParams !== undefined ? taskIdFromParams : this.getCurrentTaskId();
+    if (taskId === undefined) {
+      this.taskId = 0;
+      this.clearTaskSnapshot();
+      return;
     }
+
+    await taskStore.loadTasks(this.getAbilityContext());
+    this.taskId = taskId;
+    this.refreshTaskSnapshot();
+  }
+
+  private updateSourcePage(source: string | undefined): void {
+    if (source !== undefined && source.length > 0) {
+      this.sourcePage = source;
+    }
+  }
+
+  private getCurrentTaskId(): number | undefined {
+    return this.taskId > 0 ? this.taskId : undefined;
   }
 
   private resolveTaskId(value: number | string | undefined): number | undefined {
@@ -69,24 +91,46 @@ struct TaskDetailPage {
   }
 
   private hasSelectedTask(): boolean {
-    return taskStore.getTaskById(this.taskId) !== undefined;
+    return this.hasTaskSnapshot;
   }
 
   private getSelectedTask(): StudyTask {
-    const task = taskStore.getTaskById(this.taskId);
-    if (task !== undefined) {
-      return task;
-    }
-    return new StudyTask(0, '', '', '', 0, 0, 'Low', '', '', '');
+    return this.taskSnapshot;
   }
 
-  private refreshStatusSnapshot(): void {
+  private clearTaskSnapshot(): void {
+    this.hasTaskSnapshot = false;
+    this.taskSnapshot = new StudyTask(0, '', '', '', 0, 0, 'Low', '', '', '');
+  }
+
+  private cloneTask(task: StudyTask): StudyTask {
+    return new StudyTask(
+      task.id,
+      task.title,
+      task.category,
+      task.deadline,
+      task.estimatedHours,
+      task.importance,
+      task.priority,
+      task.status,
+      task.notes,
+      task.createdAt
+    );
+  }
+
+  private refreshTaskSnapshot(): void {
     const task = taskStore.getTaskById(this.taskId);
-    this.statusSnapshot = task === undefined ? '' : task.status;
+    if (task === undefined) {
+      this.clearTaskSnapshot();
+      return;
+    }
+
+    this.taskSnapshot = this.cloneTask(task);
+    this.hasTaskSnapshot = true;
   }
 
   private isCompleted(): boolean {
-    return this.statusSnapshot === 'Completed';
+    return this.hasTaskSnapshot && this.taskSnapshot.status === 'Completed';
   }
 
   private getNotesText(): string {
@@ -107,13 +151,6 @@ struct TaskDetailPage {
 
   private getCategoryTextColor(): string {
     return this.isCompleted() ? SF_COLOR_SECONDARY_TEXT : SF_COLOR_MUTED_TEXT;
-  }
-
-  private getPriorityLabel(): string {
-    if (this.getSelectedTask().priority === 'High') {
-      return 'High Priority';
-    }
-    return this.getSelectedTask().priority;
   }
 
   private getDeadlineDate(): Date | undefined {
@@ -181,7 +218,8 @@ struct TaskDetailPage {
   private async toggleTaskStatus(): Promise<void> {
     const task = await taskStore.toggleTaskStatus(this.taskId, this.getAbilityContext());
     if (task !== undefined) {
-      this.statusSnapshot = task.status;
+      this.taskSnapshot = this.cloneTask(task);
+      this.hasTaskSnapshot = true;
     }
   }
 
@@ -190,6 +228,10 @@ struct TaskDetailPage {
     if (deleted) {
       router.replaceUrl({ url: 'pages/TaskListPage' });
     }
+  }
+
+  private navigateBack(): void {
+    router.back();
   }
 
   private openEditTask(): void {
@@ -212,7 +254,7 @@ struct TaskDetailPage {
         rightIcon: this.hasSelectedTask() ? 'pencil' : '',
         rightVariant: 'outlined',
         onBack: () => {
-          router.back();
+          this.navigateBack();
         },
         onRightAction: () => {
           this.openEditTask();
@@ -247,7 +289,7 @@ struct TaskDetailPage {
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
 
               Row({ space: 8 }) {
-                PriorityTag({ priority: this.getPriorityLabel() })
+                PriorityTag({ priority: this.getSelectedTask().priority })
 
                 CategoryBadge({
                   label: this.getSelectedTask().category
@@ -411,7 +453,7 @@ struct TaskDetailPage {
           bottom: 24
         })
         .alignItems(VerticalAlign.Top)
-        .backgroundColor(SF_COLOR_CARD)
+        .backgroundColor(SF_COLOR_BACKGROUND)
         .border({
           width: {
             top: 1

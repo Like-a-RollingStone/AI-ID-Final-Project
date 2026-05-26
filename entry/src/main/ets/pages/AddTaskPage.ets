@@ -20,6 +20,7 @@ import {
   padTwoDigits,
   parseDeadlineString
 } from '../utils/DeadlineRules';
+import { applySecondaryPageSystemBars } from '../utils/SystemBarColors';
 import {
   SF_COLOR_BACKGROUND,
   SF_COLOR_BORDER,
@@ -95,7 +96,12 @@ struct AddTaskPage {
   @State draftMinute: number = 59;
 
   aboutToAppear(): void {
+    applySecondaryPageSystemBars(this.getAbilityContext());
     void this.initializeForm();
+  }
+
+  onPageShow(): void {
+    applySecondaryPageSystemBars(this.getAbilityContext());
   }
 
   private async initializeForm(): Promise<void> {
@@ -1139,7 +1145,7 @@ struct AddTaskPage {
           bottom: 24
         })
         .alignItems(VerticalAlign.Top)
-        .backgroundColor(SF_COLOR_CARD)
+        .backgroundColor(SF_COLOR_BACKGROUND)
         .border({
           width: {
             top: 1

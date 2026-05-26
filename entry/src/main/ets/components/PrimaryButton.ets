@@ -7,15 +7,17 @@ import {
   SF_COLOR_MUTED_TEXT,
   SF_COLOR_PRIMARY_ACTION,
   SF_COLOR_PRIMARY_FOREGROUND,
-  SF_FONT_BODY,
+  SF_FONT_UI_CONTROL,
   SF_RADIUS_BASE
 } from '../theme/DesignTokens';
+import { AppIcon } from './AppIcon';
 
 @Component
 export struct PrimaryButton {
   @Prop label: string = '';
   @Prop isEnabled: boolean = true;
   @Prop variant: string = 'primary';
+  @Prop leadingIcon: string = '';
   onAction: () => void = () => {};
 
   private getBackgroundColor(): string {
@@ -46,14 +48,28 @@ export struct PrimaryButton {
   }
 
   build() {
-    Button(this.label)
+    Button() {
+      Row({ space: 8 }) {
+        if (this.leadingIcon.length > 0) {
+          AppIcon({
+            name: this.leadingIcon,
+            iconSize: 18,
+            tone: this.variant === 'secondary' ? 'accent' : 'inverse'
+          })
+        }
+
+        Text(this.label)
+          .fontSize(SF_FONT_UI_CONTROL)
+          .fontWeight(FontWeight.Medium)
+          .fontFamily(SF_FONT_FAMILY_BODY)
+          .fontColor(this.getTextColor())
+      }
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
+    }
       .width('100%')
       .height(SF_BUTTON_HEIGHT)
       .enabled(this.isEnabled)
-      .fontSize(SF_FONT_BODY)
-      .fontWeight(FontWeight.Medium)
-      .fontFamily(SF_FONT_FAMILY_BODY)
-      .fontColor(this.getTextColor())
       .backgroundColor(this.getBackgroundColor())
       .borderRadius(SF_RADIUS_BASE)
       .border({
