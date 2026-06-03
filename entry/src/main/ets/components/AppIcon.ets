@@ -147,6 +147,20 @@ export struct AppIcon {
           .width(this.iconSize)
           .height(this.iconSize)
       }
+    } else if (this.name === 'pin') {
+      if (this.isAccentTone()) {
+        Image($r('app.media.icon_pin_accent'))
+          .width(this.iconSize)
+          .height(this.iconSize)
+      } else if (this.isSecondaryTone()) {
+        Image($r('app.media.icon_pin_secondary'))
+          .width(this.iconSize)
+          .height(this.iconSize)
+      } else {
+        Image($r('app.media.icon_pin_primary'))
+          .width(this.iconSize)
+          .height(this.iconSize)
+      }
     } else if (this.name === 'tag') {
       if (this.isAccentTone()) {
         Image($r('app.media.icon_tag_accent'))
@@ -158,6 +172,20 @@ export struct AppIcon {
           .height(this.iconSize)
       } else {
         Image($r('app.media.icon_tag_primary'))
+          .width(this.iconSize)
+          .height(this.iconSize)
+      }
+    } else if (this.name === 'trash') {
+      if (this.isAccentTone()) {
+        Image($r('app.media.icon_trash_accent'))
+          .width(this.iconSize)
+          .height(this.iconSize)
+      } else if (this.isSecondaryTone()) {
+        Image($r('app.media.icon_trash_secondary'))
+          .width(this.iconSize)
+          .height(this.iconSize)
+      } else {
+        Image($r('app.media.icon_trash_primary'))
           .width(this.iconSize)
           .height(this.iconSize)
       }

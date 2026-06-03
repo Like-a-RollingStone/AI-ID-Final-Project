@@ -9,6 +9,7 @@ export class StudyTask {
   status: string;
   notes: string;
   createdAt: string;
+  pinned: boolean;
 
   constructor(
     id: number,
@@ -20,7 +21,8 @@ export class StudyTask {
     priority: string,
     status: string,
     notes: string,
-    createdAt: string
+    createdAt: string,
+    pinned: boolean = false
   ) {
     this.id = id;
     this.title = title;
@@ -32,5 +34,6 @@ export class StudyTask {
     this.status = status;
     this.notes = notes;
     this.createdAt = createdAt;
+    this.pinned = pinned;
   }
 }

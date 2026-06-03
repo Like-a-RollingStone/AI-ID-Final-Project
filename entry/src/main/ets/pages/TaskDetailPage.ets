@@ -114,7 +114,8 @@ struct TaskDetailPage {
       task.priority,
       task.status,
       task.notes,
-      task.createdAt
+      task.createdAt,
+      task.pinned
     );
   }
 
@@ -226,6 +227,10 @@ struct TaskDetailPage {
   private async deleteTask(): Promise<void> {
     const deleted = await taskStore.deleteTask(this.taskId, this.getAbilityContext());
     if (deleted) {
+      if (this.sourcePage === 'taskList') {
+        router.back();
+        return;
+      }
       router.replaceUrl({ url: 'pages/TaskListPage' });
     }
   }

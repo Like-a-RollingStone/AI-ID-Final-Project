@@ -7,6 +7,7 @@ import { PrimaryButton } from '../components/PrimaryButton';
 import { TaskCard } from '../components/TaskCard';
 import { BackIconButton } from '../components/BackIconButton';
 import { IconButton } from '../components/IconButton';
+import { AppIcon } from '../components/AppIcon';
 import { StudyTask } from '../models/StudyTask';
 import { taskStore } from '../stores/TaskStore';
 import { applyWarmSystemBars } from '../utils/SystemBarColors';
@@ -15,6 +16,7 @@ import {
   SF_COLOR_BACKGROUND,
   SF_COLOR_BORDER,
   SF_COLOR_CARD,
+  SF_COLOR_CARD_PRESSED,
   SF_FONT_FAMILY_BODY,
   SF_FONT_FAMILY_DISPLAY,
   SF_COLOR_MUTED_SURFACE,
@@ -35,6 +37,8 @@ const BOTTOM_CATEGORY_FILTERS: string[] = ['Personal', 'Exercise'];
 const STATUS_FILTER_VALUES: string[] = ['all', 'active', 'completed', 'highPriority'];
 const STATUS_FILTER_PANEL_WIDTH: number = 188;
 const STATUS_FILTER_PANEL_TOP_OFFSET: number = 112;
+const TASK_ACTION_PANEL_WIDTH: number = 168;
+const TASK_ACTION_PANEL_TOP_OFFSET: number = 286;
 const TASK_LIST_SETTLE_FADE_DURATION_MS: number = 360;
 
 @Entry
@@ -47,6 +51,10 @@ struct TaskListPage {
   @State selectedCategory: string = 'All';
   @State statusFilter: string = 'all';
   @State showStatusFilterMenu: boolean = false;
+  @State pressedStatusFilterItem: string = '';
+  @State actionMenuTaskId: number = 0;
+  @State pressedActionMenuItem: string = '';
+  @State removingTaskId: number = 0;
   @State listSettling: boolean = false;
 
   aboutToAppear(): void {
@@ -90,6 +98,20 @@ struct TaskListPage {
     this.refreshTasksWithSettleFade();
   }
 
+  private async deleteTaskAfterExit(id: number): Promise<void> {
+    await this.deleteTask(id);
+    this.removingTaskId = 0;
+  }
+
+  private async toggleTaskPinned(id: number): Promise<void> {
+    const task = await taskStore.toggleTaskPinned(id, this.getAbilityContext());
+    if (task === undefined) {
+      return;
+    }
+    this.actionMenuTaskId = 0;
+    this.refreshTasksWithSettleFade();
+  }
+
   private refreshTasksWithSettleFade(): void {
     this.listSettling = true;
     animateTo({
@@ -112,7 +134,8 @@ struct TaskListPage {
       task.priority,
       task.status,
       task.notes,
-      task.createdAt
+      task.createdAt,
+      task.pinned
     );
   }
 
@@ -126,11 +149,13 @@ struct TaskListPage {
 
   private toggleStatusFilterMenu(): void {
     this.showStatusFilterMenu = !this.showStatusFilterMenu;
+    this.pressedStatusFilterItem = '';
   }
 
   private selectStatusFilter(filter: string): void {
     this.statusFilter = filter;
     this.showStatusFilterMenu = false;
+    this.pressedStatusFilterItem = '';
     this.replaceVisibleTasks(this.allTasks, this.selectedCategory, this.searchText, filter);
   }
 
@@ -222,6 +247,9 @@ struct TaskListPage {
 
   private sortVisibleTasks(tasks: StudyTask[], statusFilter: string): StudyTask[] {
     return tasks.slice().sort((left: StudyTask, right: StudyTask) => {
+      if (left.pinned !== right.pinned) {
+        return left.pinned ? -1 : 1;
+      }
       if (statusFilter !== 'all') {
         return this.compareTasksByDeadline(left, right);
       }
@@ -352,17 +380,31 @@ struct TaskListPage {
 
   @Builder
   private buildStatusFilterOption(filter: string) {
-    Button(this.getStatusFilterOptionLabel(filter))
+    Row({ space: 10 }) {
+      Text(this.getStatusFilterOptionLabel(filter))
+        .fontSize(SF_FONT_UI_CONTROL)
+        .fontWeight(FontWeight.Medium)
+        .fontFamily(SF_FONT_FAMILY_BODY)
+        .fontColor(this.isStatusFilterSelected(filter) ? SF_COLOR_PRIMARY_ACTION : SF_COLOR_PRIMARY_TEXT)
+    }
       .width('100%')
       .height(40)
-      .fontSize(SF_FONT_UI_CONTROL)
-      .fontWeight(FontWeight.Medium)
-      .fontFamily(SF_FONT_FAMILY_BODY)
-      .fontColor(this.isStatusFilterSelected(filter) ? SF_COLOR_PRIMARY_FOREGROUND : SF_COLOR_PRIMARY_TEXT)
-      .backgroundColor(this.isStatusFilterSelected(filter) ? SF_COLOR_PRIMARY_ACTION : SF_COLOR_MUTED_SURFACE)
-      .borderRadius(12)
+      .padding({
+        left: 8,
+        right: 8
+      })
+      .alignItems(VerticalAlign.Center)
+      .backgroundColor(this.pressedStatusFilterItem === filter ? SF_COLOR_CARD_PRESSED : SF_COLOR_CARD)
+      .borderRadius(8)
       .onClick(() => {
         this.selectStatusFilter(filter);
+      })
+      .onTouch((event: TouchEvent) => {
+        if (event.type === TouchType.Down) {
+          this.pressedStatusFilterItem = filter;
+        } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+          this.pressedStatusFilterItem = '';
+        }
       })
   }
 
@@ -375,38 +417,132 @@ struct TaskListPage {
         .backgroundColor('#01000000')
         .onClick(() => {
           this.showStatusFilterMenu = false;
+          this.pressedStatusFilterItem = '';
         })
 
-      Column({ space: 8 }) {
-        Text('Status')
-          .fontSize(12)
-          .fontFamily(SF_FONT_FAMILY_BODY)
-          .fontColor(SF_COLOR_SECONDARY_TEXT)
-          .width('100%')
-
+      Column({ space: 2 }) {
         ForEach(STATUS_FILTER_VALUES, (filter: string) => {
           this.buildStatusFilterOption(filter)
         }, (filter: string) => filter)
       }
       .width(STATUS_FILTER_PANEL_WIDTH)
-      .padding(12)
+      .padding(8)
       .backgroundColor(SF_COLOR_CARD)
-      .borderRadius(SF_RADIUS_BASE)
-      .border({
-        width: 1,
-        color: SF_COLOR_BORDER
-      })
+      .borderRadius(12)
       .shadow({
-        radius: 16,
-        color: '#14000000',
+        radius: 12,
+        color: '#16000000',
         offsetX: 0,
-        offsetY: 8
+        offsetY: 6
       })
       .margin({
         top: STATUS_FILTER_PANEL_TOP_OFFSET,
         right: 0
       })
       .onClick(() => {})
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  private getActionMenuTask(): StudyTask | undefined {
+    return this.allTasks.find((task: StudyTask) => task.id === this.actionMenuTaskId);
+  }
+
+  private getActionMenuPinLabel(): string {
+    const task = this.getActionMenuTask();
+    if (task !== undefined && task.pinned) {
+      return 'Unpin';
+    }
+    return 'Pin to Top';
+  }
+
+  private beginMenuDelete(): void {
+    const task = this.getActionMenuTask();
+    if (task === undefined) {
+      this.actionMenuTaskId = 0;
+      return;
+    }
+    this.removingTaskId = task.id;
+    this.actionMenuTaskId = 0;
+  }
+
+  @Builder
+  private buildTaskActionMenuItem(icon: string, label: string, isDanger: boolean, action: () => void) {
+    Row({ space: 10 }) {
+      if (icon.length > 0) {
+        AppIcon({
+          name: icon,
+          iconSize: 16,
+          tone: isDanger ? 'accent' : 'secondary'
+        })
+      }
+
+      Text(label)
+        .fontSize(SF_FONT_UI_CONTROL)
+        .fontWeight(FontWeight.Medium)
+        .fontFamily(SF_FONT_FAMILY_BODY)
+        .fontColor(isDanger ? SF_COLOR_PRIMARY_ACTION : SF_COLOR_PRIMARY_TEXT)
+    }
+    .width('100%')
+    .height(40)
+    .padding({
+      left: 8,
+      right: 8
+    })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.pressedActionMenuItem === label ? SF_COLOR_CARD_PRESSED : SF_COLOR_CARD)
+    .borderRadius(8)
+    .onClick(() => {
+      action();
+    })
+    .onTouch((event: TouchEvent) => {
+      if (event.type === TouchType.Down) {
+        this.pressedActionMenuItem = label;
+      } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+        this.pressedActionMenuItem = '';
+      }
+    })
+    .animation({
+      duration: 120,
+      curve: Curve.EaseInOut
+    })
+  }
+
+  @Builder
+  private buildTaskActionMenu() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column() {}
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#01000000')
+        .onClick(() => {
+          this.actionMenuTaskId = 0;
+          this.pressedActionMenuItem = '';
+        })
+
+      Column({ space: 2 }) {
+        this.buildTaskActionMenuItem('pin', this.getActionMenuPinLabel(), false, () => {
+            void this.toggleTaskPinned(this.actionMenuTaskId);
+        })
+        this.buildTaskActionMenuItem('trash', 'Delete', true, () => {
+          this.beginMenuDelete();
+        })
+      }
+      .width(TASK_ACTION_PANEL_WIDTH)
+      .padding(8)
+      .backgroundColor(SF_COLOR_CARD)
+      .borderRadius(12)
+      .shadow({
+        radius: 12,
+        color: '#16000000',
+        offsetX: 0,
+        offsetY: 6
+      })
+      .margin({
+        top: TASK_ACTION_PANEL_TOP_OFFSET,
+        left: SF_SPACE_PAGE
+      })
     }
     .width('100%')
     .height('100%')
@@ -422,7 +558,9 @@ struct TaskListPage {
       task.importance.toString() + '|' +
       task.priority + '|' +
       task.status + '|' +
-      task.notes;
+      task.notes + '|' +
+      (task.pinned ? 'pinned' : 'unpinned') + '|' +
+      (this.removingTaskId === task.id ? 'removing' : 'stable');
   }
 
   private getFilterSignature(): string {
@@ -455,7 +593,9 @@ struct TaskListPage {
       deadline: task.deadline,
       priority: task.priority,
       notes: task.notes,
+      pinned: task.pinned,
       completed: task.status === 'Completed',
+      externalRemoving: this.removingTaskId === task.id,
       onOpen: () => {
         this.openTaskDetail(task.id);
       },
@@ -463,7 +603,11 @@ struct TaskListPage {
         this.toggleTaskStatus(task.id);
       },
       onDelete: () => {
-        this.deleteTask(task.id);
+        void this.deleteTaskAfterExit(task.id);
+      },
+      onLongPress: () => {
+        this.showStatusFilterMenu = false;
+        this.actionMenuTaskId = task.id;
       }
     })
   }
@@ -600,7 +744,8 @@ struct TaskListPage {
             router.pushUrl({
               url: 'pages/AddTaskPage',
               params: {
-                mode: 'add'
+                mode: 'add',
+                source: 'taskList'
               }
             });
           }
@@ -612,6 +757,10 @@ struct TaskListPage {
 
       if (this.showStatusFilterMenu) {
         this.buildStatusFilterOverlay()
+      }
+
+      if (this.actionMenuTaskId > 0) {
+        this.buildTaskActionMenu()
       }
     }
     .width('100%')

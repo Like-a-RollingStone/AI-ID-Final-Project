@@ -6,7 +6,7 @@ import { IconButton } from '../components/IconButton';
 import { PriorityTag } from '../components/PriorityTag';
 import { StudyTask } from '../models/StudyTask';
 import { taskStore } from '../stores/TaskStore';
-import { getTaskCardUrgencyTone, parseDeadlineString } from '../utils/DeadlineRules';
+import { formatTaskCardDeadlineText, getTaskCardUrgencyTone, parseDeadlineString } from '../utils/DeadlineRules';
 import { applyWarmSystemBars } from '../utils/SystemBarColors';
 import {
   SF_COLOR_BACKGROUND,
@@ -49,6 +49,7 @@ import {
   SF_COLOR_TASK_CARD_SOON_SURFACE_END,
   SF_COLOR_TASK_CARD_SOON_SURFACE_MID,
   SF_COLOR_TASK_CARD_SOON_SURFACE_START,
+  SF_COLOR_TASK_CARD_STATUS_RING,
   SF_COLOR_TASK_CARD_SURFACE_END,
   SF_COLOR_TASK_CARD_SURFACE_MID,
   SF_COLOR_TASK_CARD_SURFACE_START,
@@ -76,34 +77,46 @@ import {
 } from '../theme/DesignTokens';
 
 const DASHBOARD_SUBTITLE: string = 'Take a breath. Every great journey is but a series of small steps.';
-const DAY_IN_MS: number = 24 * 60 * 60 * 1000;
 const SUGGESTED_CARD_HEIGHT: number = 184;
 const SUGGESTED_OVERDUE_PULSE_INTERVAL_MS: number = 1400;
+const SUGGESTED_ACTION_PANEL_WIDTH: number = 168;
+const SUGGESTED_ACTION_PANEL_TOP_OFFSET: number = 430;
 
 @Entry
 @Component
 struct DashboardPage {
   @State allTasks: StudyTask[] = [];
+  @State hasSuggestedTaskSnapshot: boolean = false;
+  @State suggestedTaskSnapshot: StudyTask = new StudyTask(0, '', '', '', 0, 0, 'Low', '', '', '');
+  @State nowMs: number = Date.now();
   @State suggestedOverduePulseActive: boolean = false;
   @State suggestedCardPressed: boolean = false;
   @State suggestedCompleting: boolean = false;
   @State suggestedExiting: boolean = false;
   @State suggestedEntering: boolean = false;
   @State suggestedActionLocked: boolean = false;
+  @State showSuggestedActionMenu: boolean = false;
+  @State suggestedLongPressHandled: boolean = false;
+  @State pressedSuggestedActionItem: string = '';
   @State viewAllPressed: boolean = false;
   private suggestedOverduePulseTimer: number = -1;
+  private dashboardClockTimer: number = -1;
 
   aboutToAppear(): void {
     applyWarmSystemBars(this.getAbilityContext());
+    this.startDashboardClock();
     void this.loadAndRefreshTasks();
   }
 
   aboutToDisappear(): void {
     this.stopSuggestedOverduePulse();
+    this.stopDashboardClock();
   }
 
   onPageShow(): void {
     applyWarmSystemBars(this.getAbilityContext());
+    this.nowMs = Date.now();
+    this.startDashboardClock();
     void this.loadAndRefreshTasks();
   }
 
@@ -113,8 +126,7 @@ struct DashboardPage {
 
   private async loadAndRefreshTasks(): Promise<void> {
     await taskStore.loadTasks(this.getAbilityContext());
-    this.allTasks = taskStore.getTasks().map((task: StudyTask) => this.createTaskSnapshot(task));
-    this.syncSuggestedOverduePulseTimer();
+    this.refreshDashboardSnapshots();
   }
 
   private createTaskSnapshot(task: StudyTask): StudyTask {
@@ -128,8 +140,33 @@ struct DashboardPage {
       task.priority,
       task.status,
       task.notes,
-      task.createdAt
+      task.createdAt,
+      task.pinned
     );
+  }
+
+  private refreshDashboardSnapshots(): void {
+    this.nowMs = Date.now();
+    this.allTasks = taskStore.getTasks().map((task: StudyTask) => this.createTaskSnapshot(task));
+    this.refreshSuggestedTaskSnapshot();
+    this.syncSuggestedOverduePulseTimer();
+  }
+
+  private startDashboardClock(): void {
+    if (this.dashboardClockTimer >= 0) {
+      return;
+    }
+    this.dashboardClockTimer = setInterval(() => {
+      this.nowMs = Date.now();
+      this.syncSuggestedOverduePulseTimer();
+    }, 30000);
+  }
+
+  private stopDashboardClock(): void {
+    if (this.dashboardClockTimer >= 0) {
+      clearInterval(this.dashboardClockTimer);
+      this.dashboardClockTimer = -1;
+    }
   }
 
   private getNow(): Date {
@@ -204,7 +241,27 @@ struct DashboardPage {
     return label === 'Completed' ? 'circle-check' : 'clock';
   }
 
+  private clearSuggestedTaskSnapshot(): void {
+    this.hasSuggestedTaskSnapshot = false;
+    this.suggestedTaskSnapshot = new StudyTask(0, '', '', '', 0, 0, 'Low', '', '', '');
+  }
+
+  private refreshSuggestedTaskSnapshot(): void {
+    const task = this.computeSuggestedFocusTask();
+    if (task === undefined) {
+      this.clearSuggestedTaskSnapshot();
+      return;
+    }
+
+    this.suggestedTaskSnapshot = this.createTaskSnapshot(task);
+    this.hasSuggestedTaskSnapshot = true;
+  }
+
   private getSuggestedFocusTask(): StudyTask | undefined {
+    return this.hasSuggestedTaskSnapshot ? this.suggestedTaskSnapshot : undefined;
+  }
+
+  private computeSuggestedFocusTask(): StudyTask | undefined {
     const activeTasks = this.allTasks.filter((task: StudyTask) => task.status !== 'Completed');
     if (activeTasks.length === 0) {
       return undefined;
@@ -215,11 +272,36 @@ struct DashboardPage {
     return sortedTasks[0];
   }
 
+  private canDelaySuggestedTask(): boolean {
+    const task = this.getSuggestedFocusTask();
+    if (task === undefined) {
+      return false;
+    }
+    return parseDeadlineString(task.deadline) !== undefined;
+  }
+
   private hasSuggestedFocusTask(): boolean {
     return this.getSuggestedFocusTask() !== undefined;
   }
 
+  private getSuggestedRenderKey(): string {
+    const task = this.getSuggestedFocusTask();
+    if (task === undefined) {
+      return 'suggested-empty';
+    }
+    return 'suggested-' +
+      task.id.toString() + '|' +
+      task.deadline + '|' +
+      task.status + '|' +
+      (task.pinned ? 'pinned' : 'unpinned') + '|' +
+      this.getSuggestedDeadlineText();
+  }
+
   private compareSuggestedFocus(left: StudyTask, right: StudyTask): number {
+    if (left.pinned !== right.pinned) {
+      return left.pinned ? -1 : 1;
+    }
+
     const overdueCompare = this.toOverdueRank(right) - this.toOverdueRank(left);
     if (overdueCompare !== 0) {
       return overdueCompare;
@@ -310,11 +392,7 @@ struct DashboardPage {
     if (deadlineDate === undefined) {
       return false;
     }
-    return deadlineDate.getTime() < Date.now();
-  }
-
-  private getStartOfDay(date: Date): Date {
-    return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
+    return deadlineDate.getTime() < this.nowMs;
   }
 
   private getSuggestedDescription(): string {
@@ -359,27 +437,7 @@ struct DashboardPage {
     if (task === undefined) {
       return 'No active tasks';
     }
-
-    const deadlineDate = parseDeadlineString(task.deadline);
-    if (deadlineDate === undefined) {
-      return 'No deadline';
-    }
-
-    if (this.isTaskOverdue(task)) {
-      const overdueDays = Math.max(1, Math.ceil((Date.now() - deadlineDate.getTime()) / DAY_IN_MS));
-      return 'Overdue by ' + overdueDays.toString() + 'd';
-    }
-
-    const todayStart = this.getStartOfDay(this.getNow());
-    const deadlineStart = this.getStartOfDay(deadlineDate);
-    const dayDiff = Math.round((deadlineStart.getTime() - todayStart.getTime()) / DAY_IN_MS);
-    if (dayDiff <= 0) {
-      return 'Due today';
-    }
-    if (dayDiff === 1) {
-      return 'Due tomorrow';
-    }
-    return 'Due in ' + dayDiff.toString() + 'd';
+    return formatTaskCardDeadlineText(task.deadline, this.nowMs);
   }
 
   private getSuggestedMetaText(): string {
@@ -421,7 +479,7 @@ struct DashboardPage {
     if (task === undefined) {
       return 'standard';
     }
-    return getTaskCardUrgencyTone(task.deadline, task.status === 'Completed');
+    return getTaskCardUrgencyTone(task.deadline, task.status === 'Completed', this.nowMs);
   }
 
   private isSuggestedOverdueTone(): boolean {
@@ -704,6 +762,35 @@ struct DashboardPage {
     }, 30);
   }
 
+  private async delaySuggestedTaskByOneDay(): Promise<void> {
+    const task = this.getSuggestedFocusTask();
+    if (task === undefined || parseDeadlineString(task.deadline) === undefined) {
+      return;
+    }
+
+    this.showSuggestedActionMenu = false;
+    const updatedTask = await taskStore.postponeTaskDeadlineByDays(task.id, 1, this.getAbilityContext());
+    if (updatedTask === undefined) {
+      return;
+    }
+
+    animateTo({
+      duration: 220,
+      curve: Curve.EaseInOut
+    }, () => {
+      this.suggestedEntering = true;
+    });
+    this.refreshDashboardSnapshots();
+    setTimeout(() => {
+      animateTo({
+        duration: 260,
+        curve: Curve.EaseInOut
+      }, () => {
+        this.suggestedEntering = false;
+      });
+    }, 40);
+  }
+
   private openSuggestedTask(): void {
     const task = this.getSuggestedFocusTask();
     if (task === undefined) {
@@ -725,7 +812,8 @@ struct DashboardPage {
     router.pushUrl({
       url: 'pages/AddTaskPage',
       params: {
-        mode: 'add'
+        mode: 'add',
+        source: 'dashboard'
       }
     });
   }
@@ -875,7 +963,7 @@ struct DashboardPage {
             .alignItems(VerticalAlign.Center)
 
             Row({ space: 8 }) {
-              this.buildSuggestedDeadlineBadge(this.getSuggestedDeadlineText())
+              this.buildSuggestedDeadlineBadge()
               this.buildSuggestedMetaBadge(this.getSuggestedEstimatedTagText(), SF_COLOR_SECONDARY_TEXT)
             }
             .width('100%')
@@ -886,7 +974,7 @@ struct DashboardPage {
           .alignItems(HorizontalAlign.Start)
           .justifyContent(FlexAlign.SpaceBetween)
           .onClick(() => {
-            if (!this.suggestedActionLocked) {
+            if (!this.suggestedActionLocked && !this.suggestedLongPressHandled) {
               this.openSuggestedTask();
             }
           })
@@ -935,6 +1023,29 @@ struct DashboardPage {
           y: this.getSuggestedCardTranslateY()
         })
         .opacity(this.getSuggestedCardOpacity())
+        .key(this.getSuggestedRenderKey())
+        .parallelGesture(
+          LongPressGesture({
+            fingers: 1,
+            repeat: false,
+            duration: 550
+          })
+            .onAction(() => {
+              if (!this.suggestedActionLocked) {
+                animateTo({
+                  duration: 180,
+                  curve: Curve.EaseOut
+                }, () => {
+                  this.suggestedCardPressed = false;
+                });
+                this.suggestedLongPressHandled = true;
+                this.showSuggestedActionMenu = true;
+                setTimeout(() => {
+                  this.suggestedLongPressHandled = false;
+                }, 650);
+              }
+            })
+        )
       } else {
         Column({ space: 8 }) {
           Text('All caught up for now.')
@@ -966,6 +1077,88 @@ struct DashboardPage {
   }
 
   @Builder
+  private buildSuggestedActionMenuItem(label: string, enabled: boolean, action: () => void) {
+    Row({ space: 10 }) {
+      AppIcon({
+        name: 'calendar',
+        iconSize: 16,
+        tone: enabled ? 'secondary' : 'secondary'
+      })
+
+      Text(label)
+        .fontSize(14)
+        .fontWeight(FontWeight.Medium)
+        .fontFamily(SF_FONT_FAMILY_BODY)
+        .fontColor(enabled ? SF_COLOR_PRIMARY_TEXT : SF_COLOR_SECONDARY_TEXT)
+    }
+    .width('100%')
+    .height(40)
+    .padding({
+      left: 8,
+      right: 8
+    })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.pressedSuggestedActionItem === label ? SF_COLOR_CARD_PRESSED : SF_COLOR_CARD)
+    .borderRadius(8)
+    .opacity(enabled ? 1 : 0.55)
+    .onClick(() => {
+      if (enabled) {
+        action();
+      }
+    })
+    .onTouch((event: TouchEvent) => {
+      if (!enabled) {
+        return;
+      }
+      if (event.type === TouchType.Down) {
+        this.pressedSuggestedActionItem = label;
+      } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+        this.pressedSuggestedActionItem = '';
+      }
+    })
+    .animation({
+      duration: 120,
+      curve: Curve.EaseInOut
+    })
+  }
+
+  @Builder
+  private buildSuggestedActionMenu() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column() {}
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#01000000')
+        .onClick(() => {
+          this.showSuggestedActionMenu = false;
+          this.pressedSuggestedActionItem = '';
+        })
+
+      Column({ space: 2 }) {
+        this.buildSuggestedActionMenuItem('Delay 1 Day', this.canDelaySuggestedTask(), () => {
+          void this.delaySuggestedTaskByOneDay();
+        })
+      }
+      .width(SUGGESTED_ACTION_PANEL_WIDTH)
+      .padding(8)
+      .backgroundColor(SF_COLOR_CARD)
+      .borderRadius(12)
+      .shadow({
+        radius: 12,
+        color: '#16000000',
+        offsetX: 0,
+        offsetY: 6
+      })
+      .margin({
+        top: SUGGESTED_ACTION_PANEL_TOP_OFFSET,
+        left: SF_SPACE_PAGE
+      })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
   private buildSuggestedStatusButton() {
     Text(this.suggestedCompleting ? '✓' : '')
       .width(24)
@@ -978,7 +1171,7 @@ struct DashboardPage {
       .borderRadius(12)
       .border({
         width: 2,
-        color: this.suggestedCompleting ? SF_COLOR_PRIMARY_ACTION : SF_COLOR_PRIMARY_ACTION
+        color: this.suggestedCompleting ? SF_COLOR_PRIMARY_ACTION : SF_COLOR_TASK_CARD_STATUS_RING
       })
       .scale({
         x: this.suggestedCompleting ? 0.92 : 1,
@@ -994,8 +1187,8 @@ struct DashboardPage {
   }
 
   @Builder
-  private buildSuggestedDeadlineBadge(label: string) {
-    Text(label)
+  private buildSuggestedDeadlineBadge() {
+    Text(this.getSuggestedDeadlineText())
       .height(24)
       .fontSize(SF_FONT_TAG_SYSTEM)
       .fontWeight(FontWeight.Medium)
@@ -1007,6 +1200,7 @@ struct DashboardPage {
       })
       .linearGradient(this.getSuggestedDeadlineGradient())
       .borderRadius(SF_RADIUS_PILL)
+      .key('suggested-deadline-' + this.getSuggestedRenderKey())
       .maxLines(1)
       .textOverflow({ overflow: TextOverflow.Ellipsis })
   }
@@ -1081,40 +1275,49 @@ struct DashboardPage {
   }
 
   build() {
-    Scroll() {
-      Column({ space: 16 }) {
-        Column({ space: 10 }) {
-          this.buildHeader()
-          this.buildHero()
+    Stack({ alignContent: Alignment.TopStart }) {
+      Scroll() {
+        Column({ space: 16 }) {
+          Column({ space: 10 }) {
+            this.buildHeader()
+            this.buildHero()
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+
+          Row({ space: 16 }) {
+            Column() {
+              this.buildStatCard('Remaining', this.getRemainingCount())
+            }
+            .layoutWeight(1)
+
+            Column() {
+              this.buildStatCard('Completed', this.getCompletedCount())
+            }
+            .layoutWeight(1)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Top)
+
+          this.buildSuggestedSection()
+          this.buildViewAllCard()
         }
         .width('100%')
+        .padding({
+          left: SF_SPACE_PAGE,
+          right: SF_SPACE_PAGE,
+          top: 8,
+          bottom: 20
+        })
         .alignItems(HorizontalAlign.Start)
-
-        Row({ space: 16 }) {
-          Column() {
-            this.buildStatCard('Remaining', this.getRemainingCount())
-          }
-          .layoutWeight(1)
-
-          Column() {
-            this.buildStatCard('Completed', this.getCompletedCount())
-          }
-          .layoutWeight(1)
-        }
-        .width('100%')
-        .alignItems(VerticalAlign.Top)
-
-        this.buildSuggestedSection()
-        this.buildViewAllCard()
       }
       .width('100%')
-      .padding({
-        left: SF_SPACE_PAGE,
-        right: SF_SPACE_PAGE,
-        top: 8,
-        bottom: 20
-      })
-      .alignItems(HorizontalAlign.Start)
+      .height('100%')
+      .backgroundColor(SF_COLOR_BACKGROUND)
+
+      if (this.showSuggestedActionMenu) {
+        this.buildSuggestedActionMenu()
+      }
     }
     .width('100%')
     .height('100%')

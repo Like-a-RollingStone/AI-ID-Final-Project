@@ -73,12 +73,14 @@ interface CalendarCell {
 interface TaskFormParams {
   mode?: string;
   taskId?: number | string;
+  source?: string;
 }
 
 @Entry
 @Component
 struct AddTaskPage {
   @State formMode: 'add' | 'edit' = 'add';
+  @State sourcePage: string = '';
   @State editTaskId: number = 0;
   @State isInitializing: boolean = false;
   @State editTaskMissing: boolean = false;
@@ -110,6 +112,7 @@ struct AddTaskPage {
     this.resetFormState();
 
     const params = router.getParams() as TaskFormParams;
+    this.sourcePage = params?.source !== undefined ? params.source : '';
     const taskId = this.resolveTaskId(params?.taskId);
     const isEditMode = params !== undefined && params.mode === 'edit' && taskId !== undefined;
     this.formMode = isEditMode ? 'edit' : 'add';
@@ -233,6 +236,10 @@ struct AddTaskPage {
     }
 
     await taskStore.addTask(input, this.getAbilityContext());
+    if (this.sourcePage === 'taskList') {
+      router.back();
+      return;
+    }
     router.replaceUrl({ url: 'pages/TaskListPage' });
   }
 

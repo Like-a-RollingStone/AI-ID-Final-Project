@@ -1,4 +1,5 @@
 import { CategoryBadge } from './CategoryBadge';
+import { AppIcon } from './AppIcon';
 import { PriorityTag } from './PriorityTag';
 import { formatTaskCardDeadlineText, getTaskCardUrgencyTone } from '../utils/DeadlineRules';
 import {
@@ -79,7 +80,9 @@ export struct TaskCard {
   @Watch('syncUrgencyVisual') @Prop deadline: string = '';
   @Prop priority: string = 'Low';
   @Prop notes: string = '';
+  @Prop pinned: boolean = false;
   @Watch('syncCompletedVisual') @Prop completed: boolean = false;
+  @Watch('syncExternalRemoving') @Prop externalRemoving: boolean = false;
   @State completedVisual: boolean = false;
   @State overduePulseActive: boolean = false;
   @State cardPressed: boolean = false;
@@ -87,14 +90,19 @@ export struct TaskCard {
   @State swipeOffsetX: number = 0;
   @State checkboxPressed: boolean = false;
   @State actionLocked: boolean = false;
+  @State longPressHandled: boolean = false;
   private overduePulseTimer: number = -1;
   onOpen: () => void = () => {};
   onToggleStatus: () => void = () => {};
   onDelete: () => void = () => {};
+  onLongPress: () => void = () => {};
 
   aboutToAppear(): void {
     this.completedVisual = this.completed;
     this.syncOverduePulseTimer(this.completed);
+    if (this.externalRemoving) {
+      this.syncExternalRemoving();
+    }
   }
 
   aboutToDisappear(): void {
@@ -117,6 +125,17 @@ export struct TaskCard {
 
   private syncUrgencyVisual(): void {
     this.syncOverduePulseTimer();
+  }
+
+  private syncExternalRemoving(): void {
+    if (!this.externalRemoving || this.cardExiting) {
+      return;
+    }
+    this.actionLocked = true;
+    this.beginExitAnimation();
+    setTimeout(() => {
+      this.onDelete();
+    }, TASK_CARD_EXIT_DURATION_MS);
   }
 
   private isCompleted(): boolean {
@@ -515,22 +534,34 @@ export struct TaskCard {
 
         Column({ space: 6 }) {
           Row({ space: 8 }) {
-            Text(this.title)
-              .fontSize(TASK_CARD_TITLE_SIZE)
-              .fontWeight(FontWeight.Medium)
-              .fontFamily(SF_FONT_FAMILY_BODY)
-              .fontColor(this.getTitleColor())
-              .decoration({
-                type: this.isCompleted() ? TextDecorationType.LineThrough : TextDecorationType.None,
-                color: this.getTitleColor()
-              })
-              .maxLines(2)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1)
-              .animation({
-                duration: 180,
-                curve: Curve.EaseInOut
-              })
+            Row({ space: 4 }) {
+              if (this.pinned) {
+                AppIcon({
+                  name: 'pin',
+                  iconSize: 16,
+                  tone: 'secondary'
+                })
+              }
+
+              Text(this.title)
+                .fontSize(TASK_CARD_TITLE_SIZE)
+                .fontWeight(FontWeight.Medium)
+                .fontFamily(SF_FONT_FAMILY_BODY)
+                .fontColor(this.getTitleColor())
+                .decoration({
+                  type: this.isCompleted() ? TextDecorationType.LineThrough : TextDecorationType.None,
+                  color: this.getTitleColor()
+                })
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
+                .animation({
+                  duration: 180,
+                  curve: Curve.EaseInOut
+                })
+            }
+            .layoutWeight(1)
+            .alignItems(VerticalAlign.Center)
 
             PriorityTag({
               priority: this.priority,
@@ -555,7 +586,7 @@ export struct TaskCard {
         }
         .layoutWeight(1)
         .onClick(() => {
-          if (!this.actionLocked) {
+          if (!this.actionLocked && !this.longPressHandled) {
             this.onOpen();
           }
         })
@@ -673,6 +704,28 @@ export struct TaskCard {
         })
         .onActionCancel(() => {
           this.handleSwipeEnd();
+        })
+    )
+    .parallelGesture(
+      LongPressGesture({
+        fingers: 1,
+        repeat: false,
+        duration: 550
+      })
+        .onAction(() => {
+          if (!this.actionLocked) {
+            animateTo({
+              duration: 180,
+              curve: Curve.EaseOut
+            }, () => {
+              this.cardPressed = false;
+            });
+            this.longPressHandled = true;
+            this.onLongPress();
+            setTimeout(() => {
+              this.longPressHandled = false;
+            }, 650);
+          }
         })
     )
   }

@@ -3,7 +3,7 @@ import { preferences } from '@kit.ArkData';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { sampleTasks } from '../data/sampleTasks';
 import { StudyTask } from '../models/StudyTask';
-import { calculateTaskPriority, formatDateParts } from '../utils/DeadlineRules';
+import { calculateTaskPriority, formatDateParts, parseDeadlineString, formatTimeParts } from '../utils/DeadlineRules';
 
 const TASKS_STORE_NAME = 'studyflow_tasks';
 const TASKS_JSON_KEY = 'tasks_json';
@@ -28,6 +28,7 @@ interface StoredTask {
   status: string;
   notes: string;
   createdAt: string;
+  pinned?: boolean;
 }
 
 class TaskStore {
@@ -182,6 +183,43 @@ class TaskStore {
     return task;
   }
 
+  async toggleTaskPinned(id: number, context: common.UIAbilityContext): Promise<StudyTask | undefined> {
+    await this.ensureLoaded(context);
+
+    const task = this.getTaskById(id);
+    if (task === undefined) {
+      return undefined;
+    }
+
+    task.pinned = !task.pinned;
+    await this.saveTasks();
+    return task;
+  }
+
+  async postponeTaskDeadlineByDays(id: number, days: number, context: common.UIAbilityContext): Promise<StudyTask | undefined> {
+    await this.ensureLoaded(context);
+
+    const task = this.getTaskById(id);
+    if (task === undefined) {
+      return undefined;
+    }
+
+    const deadlineDate = parseDeadlineString(task.deadline);
+    if (deadlineDate === undefined) {
+      return undefined;
+    }
+
+    deadlineDate.setDate(deadlineDate.getDate() + days);
+    task.deadline = formatDateParts(
+      deadlineDate.getFullYear(),
+      deadlineDate.getMonth() + 1,
+      deadlineDate.getDate()
+    ) + ' ' + formatTimeParts(deadlineDate.getHours(), deadlineDate.getMinutes());
+    task.priority = calculateTaskPriority(task.deadline, task.estimatedHours, task.importance);
+    await this.saveTasks();
+    return task;
+  }
+
   private createTaskFromRecord(record: StoredTask): StudyTask {
     return new StudyTask(
       record.id,
@@ -193,7 +231,8 @@ class TaskStore {
       record.priority,
       record.status,
       record.notes,
-      record.createdAt
+      record.createdAt,
+      record.pinned === true
     );
   }
 
